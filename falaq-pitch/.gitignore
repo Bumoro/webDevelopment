@@ -1,0 +1,4 @@
+build/
+dist/
+*.otf
+*.woff2
