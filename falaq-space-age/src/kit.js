@@ -3,30 +3,44 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 export { THREE };
 export const W = 1080, H = 1920, TAU = Math.PI * 2;
-export const C = { cream: '#f9e6cc', sand: '#f5d9b0', sand2: '#e6bd85', teal: '#009cbd', deep: '#0a5469', red: '#ed3541', ink: '#131313', mus: '#f4ab3c', mint: '#93d3ba', white: '#fff7e8', brown: '#7a4a2b', grey: '#b8a994', brass: '#e2a23b', night: '#0d2b3a', pink: '#f59a83' };
+export const C = { cream: '#fae0b2', sand: '#f3d3a0', sand2: '#d9b27c', teal: '#5d3a50', deep: '#3a1d34', red: '#ed3541', ink: '#3a1d34', mus: '#efc588', mint: '#e6c593', white: '#fff0cf', brown: '#8a5a48', grey: '#b59a80', brass: '#dcb274', night: '#3a1d34', pink: '#e9bd90' };
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, k) => a + (b - a) * k;
 export const eo = k => 1 - Math.pow(1 - k, 3), eio = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2, ei = k => k * k * k;
 export const back = k => { const c = 1.9; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); };
 export const fract = x => x - Math.floor(x), hash = n => fract(Math.sin(n * 127.1 + 11.7) * 43758.5453);
-const ramp = new THREE.DataTexture(new Uint8Array([105, 170, 255, 255]), 4, 1, THREE.RedFormat); ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.needsUpdate = true;
-const mats = new Map();
+// Every surface is printed: lit tone picks between paper, red and ink, and the shading is cut as engraved lines
+export const INK = '#3a1d34', PAPER = '#fae0b2', RED = '#ed3541';
+const mats = new Map(), glc = h => { const n = parseInt(h.slice(1), 16); return `vec3(${[n >> 16, n >> 8 & 255, n & 255].map(v => (v / 255).toFixed(4)).join(',')})`; };
+export const light = { value: new THREE.Vector3(-.55, .62, .56).normalize() }, wU = { value: 1 }, hU = { value: 9 }, fogU = { fcol: { value: new THREE.Color(PAPER) }, f0: { value: 1e5 }, f1: { value: 2e5 } };
+const VERT = `varying vec3 vN; varying vec2 vU; varying vec4 vO, vC; void main(){ vec4 p=vec4(position,1.); vec3 n=normal; vec4 o=vec4(0.,0.,0.,1.);
+#ifdef USE_INSTANCING
+p=instanceMatrix*p; n=mat3(instanceMatrix)*n; o=instanceMatrix*o;
+#endif
+vN=normalMatrix*n; vU=uv; vO=projectionMatrix*modelViewMatrix*o; gl_Position=projectionMatrix*modelViewMatrix*p; vC=gl_Position; }`;
+const FRAG = `uniform vec3 col, key; uniform sampler2D map; uniform float useMap, em, sp, op; varying vec3 vN; varying vec2 vU; varying vec4 vO, vC;
+float h2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float ns(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
+float cut(vec2 p,vec2 d,float s,float amt,float bend){ float ph=(dot(p,d)+bend+4.*(ns(p*.02)-.5))/s, l=abs(fract(ph)-.5)*2., a=2.2/s; amt=clamp(amt+.34*(ns(p*vec2(.05,.05)+d*9.)-.5)*step(.02,amt),0.,1.); return amt<=.03?0.:smoothstep(1.-amt-a,1.-amt+a,l); }
+void main(){ vec3 c=col; if(useMap>.5) c*=texture2D(map,vU).rgb; c=pow(max(c,vec3(0.)),vec3(1./2.2)); float L=dot(c,vec3(.3,.59,.11)); bool red=c.r-max(c.g,c.b)>.32&&c.r>.55;
+vec3 N=normalize(vN); if(!gl_FrontFacing) N=-N; float T=dot(N,key)*.5+.5; T=mix(T,1.,em); vec2 p=gl_FragCoord.xy-(vO.xy/vO.w*.5+.5)*vec2(${W}.,${H}.); float bend=(N.x*26.+N.y*16.);
+vec3 base=red?${glc(RED)}:${glc(PAPER)}; float body=red?0.:clamp((.80-L)*1.25,0.,.8); float sh=clamp((.60-T)*1.75,0.,.92); float a1=clamp(sh+body*.75,0.,.93);
+float k=cut(p,vec2(.53,.85),sp,a1,bend); k=max(k,cut(p,vec2(-.62,.78),sp*1.05,clamp((sh-.42)*1.3+(body-.45)*.7,0.,.8),-bend)); vec3 q=mix(base,${glc(INK)},k);
+if(L<.17){ q=${glc(INK)}; float hi=cut(p,vec2(.53,.85),sp*1.2,clamp((T-.80)*2.4,0.,.42)*(1.-em),bend); q=mix(q,${glc(PAPER)},hi); }
+if(red){ float hi=cut(p,vec2(.53,.85),sp*1.2,clamp((T-.90)*4.,0.,.4)*(1.-em),bend); q=mix(q,${glc(PAPER)},hi); }
+gl_FragColor=vec4(q,op); }`;
 export function toon(col, o = {}) {
   const k = JSON.stringify([col, o.map?.uuid, o.em, o.ds, o.op]); if (mats.has(k)) return mats.get(k);
-  const m = new THREE.MeshToonMaterial({ color: col, gradientMap: ramp, map: o.map || null, side: o.ds ? THREE.DoubleSide : THREE.FrontSide }); if (o.em) { m.emissive = new THREE.Color(col); m.emissiveIntensity = o.em; if (o.map) m.emissiveMap = o.map; }
-  if (o.op) { m.transparent = true; m.opacity = o.op; m.depthWrite = false; } mats.set(k, m); return m;
+  const m = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, side: o.ds ? THREE.DoubleSide : THREE.FrontSide, uniforms: { col: { value: new THREE.Color(col) }, key: light, map: { value: o.map || null }, useMap: { value: o.map ? 1 : 0 }, em: { value: Math.min(1, o.em || 0) }, op: { value: o.op || 1 }, sp: hU } });
+  if (o.op) { m.transparent = true; m.depthWrite = false; } mats.set(k, m); return m;
 }
-export const fogU = { fcol: { value: new THREE.Color('#f5d9b0') }, f0: { value: 60 }, f1: { value: 200 } }, wU = { value: 1 };
 const inkMats = {};
 function inkMat(w) {
-  return inkMats[w] ||= new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { w: { value: w }, k: wU, ...fogU },
-    vertexShader: `uniform float w,k; varying float d; void main(){ vec4 p=vec4(position,1.); vec3 n=normal;
+  return inkMats[w] ||= new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { w: { value: w }, k: wU },
+    vertexShader: `uniform float w,k; void main(){ vec4 p=vec4(position,1.); vec3 n=normal;
 #ifdef USE_INSTANCING
 p=instanceMatrix*p; n=mat3(instanceMatrix)*n;
 #endif
-vec4 mv=modelViewMatrix*p; d=-mv.z; vec4 c=projectionMatrix*mv; vec2 r=vec2(${W}.,${H}.); vec2 q=(projectionMatrix*vec4(normalize(normalMatrix*n),0.)).xy*r; q=normalize(q+vec2(1e-5)); c.xy+=q*w*k*clamp(26./d,.3,1.25)*2./r*c.w; gl_Position=c; }`,
-    fragmentShader: `uniform vec3 fcol; uniform float f0,f1; varying float d; void main(){ gl_FragColor=vec4(mix(vec3(.006),fcol,.8*smoothstep(f0,f1,d)),1.); 
-#include <colorspace_fragment>
-}` });
+vec4 c=projectionMatrix*modelViewMatrix*p; vec2 r=vec2(${W}.,${H}.); vec2 q=(projectionMatrix*vec4(normalize(normalMatrix*n),0.)).xy*r; q=normalize(q+vec2(1e-5)); float b=.8+.45*sin(position.y*7.+position.x*5.); c.xy+=q*w*k*b*.85*2./r*c.w; gl_Position=c; }`, fragmentShader: `void main(){ gl_FragColor=vec4(${glc(INK)},1.); }` });
 }
 const hullCache = new WeakMap();
 function hull(geo) { if (hullCache.has(geo)) return hullCache.get(geo); let g = new THREE.BufferGeometry(); g.setAttribute('position', geo.attributes.position.clone()); if (geo.index) g.setIndex(geo.index.clone()); g = mergeVertices(g, 1e-3); g.computeVertexNormals(); hullCache.set(geo, g); return g; }

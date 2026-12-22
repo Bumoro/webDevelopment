@@ -22,3 +22,14 @@ Run `bash build.sh`; the film lands in `dist/`. `node render.mjs 0 12.5` renders
 The 29LT Idris fonts are licensed and not in this repository: point `FALAQ_FONTS` at a folder that has them.
 
 Instruments: MuseScore General soundfont (MIT). Speech: flite, CMU voice "rms". The oud, theremin and effects are synthesised.
+
+## New look (in progress)
+
+The film is moving to the Falaq print style: red, paper and ink, with the brand illustrations as cut-outs and the 3D objects shaded as engraving.
+The illustrations are not committed; put them in `art/` as `a01.jpg` to `a14.jpg`.
+
+    python3 art.py logo-rgb.png logo-alpha.png   # cut-outs and textures -> build/art
+    node shots.mjs                               # one plate per shot -> build/shots
+    node board.mjs                               # storyboard -> dist
+
+`src/film.js` still holds the earlier animation and has not been moved to this look yet.

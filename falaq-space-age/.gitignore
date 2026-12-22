@@ -4,3 +4,4 @@ node_modules/
 *.otf
 *.woff2
 figures.json
+art/
